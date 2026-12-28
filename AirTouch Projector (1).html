@@ -1,0 +1,2329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AirTouch Projector — Virtual Wall Touchscreen</title>
+  <style>
+    :root {
+      --bg-studio: #060a13;
+      --bg-panel: rgba(13, 20, 36, 0.82);
+      --bg-panel-solid: #0d1424;
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --indigo: #818cf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #f43f5e;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-studio);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      touch-action: none;
+    }
+
+    /* 3-Layer Stage */
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-studio);
+    }
+
+    #stage.drop-active::after {
+      content: 'Drop PDF, PPTX, or Images to Load Deck';
+      position: fixed;
+      inset: 14px;
+      z-index: 90;
+      border: 3px dashed var(--accent);
+      border-radius: 24px;
+      background: rgba(6, 10, 19, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--accent);
+      pointer-events: none;
+    }
+
+    .stage-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #slideCanvas { z-index: 10; }
+    #screenShareVideo {
+      z-index: 11;
+      object-fit: contain;
+      background: #000;
+      display: none;
+    }
+    #annotationCanvas { z-index: 20; pointer-events: none; }
+    #overlayCanvas { z-index: 30; pointer-events: none; }
+    #webcamVideo { display: none; }
+
+    /* Blackout Curtain */
+    #blackoutOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      background: #000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    #blackoutOverlay.visible { display: flex; }
+    #blackoutOverlay span {
+      color: #475569;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* Glassmorphism Utility */
+    .glass {
+      background: var(--bg-panel);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 12px 36px -8px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Top Bar */
+    #topBar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      flex-wrap: wrap;
+    }
+
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .brand-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 12px 6px 8px;
+      border-radius: 14px;
+    }
+
+    .brand-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--indigo));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #020617;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+    }
+    .brand-title span { color: var(--accent); }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .pill-btn:hover {
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(30, 41, 59, 0.9);
+      transform: translateY(-1px);
+    }
+    .pill-btn.primary {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(99, 102, 241, 0.3));
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+    }
+    .pill-btn.active {
+      background: rgba(52, 211, 153, 0.2);
+      border-color: rgba(52, 211, 153, 0.55);
+      color: #a7f3d0;
+    }
+    .pill-btn.danger {
+      background: rgba(244, 63, 94, 0.22);
+      border-color: rgba(244, 63, 94, 0.55);
+      color: #fecdd3;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 8px var(--amber);
+      flex-shrink: 0;
+    }
+    .status-dot.green { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+    .status-dot.red { background: var(--rose); box-shadow: 0 0 8px var(--rose); }
+    .status-dot.blue { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+    #perfHud {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 12px;
+      border-radius: 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    #perfHud b { color: var(--accent); font-weight: 600; }
+    #perfHud .sep { width: 1px; height: 12px; background: rgba(148, 163, 184, 0.25); }
+
+    /* Sub-toolbar for Pen/Highlighter */
+    #drawSubPanel {
+      position: fixed;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 52;
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 16px;
+    }
+    #drawSubPanel.visible { display: flex; }
+
+    .swatch-row { display: flex; align-items: center; gap: 8px; }
+    .color-swatch {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .color-swatch.active {
+      border-color: #fff;
+      transform: scale(1.16);
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+    }
+
+    /* Floating Dock */
+    #floatingDock {
+      position: fixed;
+      z-index: 51;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px;
+      border-radius: 18px;
+      max-width: 96vw;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    #floatingDock::-webkit-scrollbar { display: none; }
+
+    #floatingDock.pos-bottom {
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      flex-direction: row;
+    }
+    #floatingDock.pos-left {
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      flex-direction: column;
+      max-height: 82vh;
+      overflow-y: auto;
+    }
+    #floatingDock.pos-right {
+      right: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      flex-direction: column;
+      max-height: 82vh;
+      overflow-y: auto;
+    }
+
+    #floatingDock.collapsed .dock-collapsible { display: none; }
+
+    .dock-btn {
+      min-width: 42px;
+      min-height: 42px;
+      border: 1px solid transparent;
+      background: transparent;
+      border-radius: 12px;
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+      padding: 0;
+    }
+    .dock-btn:hover {
+      background: rgba(56, 189, 248, 0.16);
+      color: #fff;
+      transform: translateY(-1px);
+    }
+    .dock-btn.active {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.28), rgba(99, 102, 241, 0.34));
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.48);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.22);
+    }
+    .dock-btn.danger-active {
+      background: rgba(244, 63, 94, 0.24);
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.55);
+    }
+
+    .dock-divider {
+      background: rgba(148, 163, 184, 0.22);
+      flex-shrink: 0;
+    }
+    #floatingDock.pos-bottom .dock-divider { width: 1px; height: 26px; margin: 0 3px; }
+    #floatingDock.pos-left .dock-divider,
+    #floatingDock.pos-right .dock-divider { width: 26px; height: 1px; margin: 3px 0; }
+
+    #slideCounter {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(3, 7, 18, 0.84);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.visible { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 760px;
+      border-radius: 22px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+    .modal-card.narrow { max-width: 480px; }
+
+    .modal-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .modal-sub {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Calibration Canvas Box */
+    .calib-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #090e1a;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    #calibCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .corner-target {
+      position: fixed;
+      width: 54px;
+      height: 54px;
+      pointer-events: none;
+      z-index: 72;
+    }
+    .corner-tl { top: 8px; left: 8px; }
+    .corner-tr { top: 8px; right: 8px; }
+    .corner-br { bottom: 8px; right: 8px; }
+    .corner-bl { bottom: 8px; left: 8px; }
+
+    /* Form Controls */
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    select.ui-select {
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(148, 163, 184, 0.24);
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+      width: 100%;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+
+    .btn-action {
+      padding: 8px 16px;
+      border-radius: 11px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .btn-action:hover { background: #334155; }
+    .btn-action.primary {
+      background: linear-gradient(135deg, #06b6d4, #6366f1);
+      border-color: transparent;
+      color: #020617;
+      font-weight: 700;
+    }
+
+    /* Settings Items */
+    .setting-block { display: flex; flex-direction: column; gap: 6px; }
+    .setting-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #cbd5e1;
+      font-weight: 500;
+    }
+    .setting-label span.val { font-family: var(--font-mono); color: var(--accent); }
+
+    /* Toast Container */
+    #toastContainer {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      width: max-content;
+      max-width: 92vw;
+    }
+
+    .toast {
+      padding: 9px 15px;
+      border-radius: 13px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      transform: translateY(-8px);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.info { border-color: rgba(56, 189, 248, 0.45); color: #e0f2fe; }
+    .toast.success { border-color: rgba(52, 211, 153, 0.5); color: #d1fae5; }
+    .toast.warn { border-color: rgba(251, 191, 36, 0.5); color: #fef3c7; }
+    .toast.error { border-color: rgba(244, 63, 94, 0.5); color: #ffe4e6; }
+
+    /* Responsive tweaks */
+    @media (max-width: 720px) {
+      .hide-sm { display: none !important; }
+      .pill-btn { padding: 6px 9px; font-size: 11px; }
+      .dock-btn { min-width: 38px; min-height: 38px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 3-Layer Decoupled Stage -->
+  <div id="stage">
+    <canvas id="slideCanvas" class="stage-layer"></canvas>
+    <video id="screenShareVideo" class="stage-layer" autoplay playsinline muted></video>
+    <canvas id="annotationCanvas" class="stage-layer"></canvas>
+    <canvas id="overlayCanvas" class="stage-layer"></canvas>
+    <video id="webcamVideo" autoplay playsinline muted></video>
+    <div id="blackoutOverlay"><span>Screen Blackout — Press B, Escape, or Tap to Resume</span></div>
+  </div>
+
+  <!-- Compact Top Bar -->
+  <header id="topBar">
+    <div class="bar-group">
+      <div class="glass brand-pill">
+        <div class="brand-logo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"/>
+          </svg>
+        </div>
+        <div class="brand-title hide-sm">AirTouch <span>Projector</span></div>
+      </div>
+
+      <!-- Mode Pill -->
+      <div id="modePill" class="glass pill-btn" style="cursor:default;">
+        <span id="modeDot" class="status-dot"></span>
+        <span id="modeText">Sim Mode</span>
+      </div>
+
+      <!-- Enable Camera Button -->
+      <button id="btnCamera" class="glass pill-btn primary">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+        </svg>
+        <span id="btnCameraLabel">Enable Camera</span>
+      </button>
+
+      <!-- Calibrate Button -->
+      <button id="btnCalibrate" class="glass pill-btn" title="4-Point Calibration (C)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>
+        </svg>
+        <span class="hide-sm">Calibrate</span>
+      </button>
+    </div>
+
+    <div class="bar-group">
+      <!-- Live FPS & Latency HUD -->
+      <div id="perfHud" class="glass hide-sm">
+        <span>FPS <b id="hudFps">60</b></span>
+        <span class="sep"></span>
+        <span>INF <b id="hudInf">0.0ms</b></span>
+        <span class="sep"></span>
+        <span id="hudEngine">SIM</span>
+      </div>
+
+      <button id="btnUpload" class="glass pill-btn" title="Upload PDF, PPTX, or Images">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
+        </svg>
+        <span class="hide-sm">Upload</span>
+      </button>
+      <input id="fileInput" type="file" accept=".pdf,.pptx,image/png,image/jpeg,image/webp" multiple style="display:none;" />
+
+      <button id="btnScreenShare" class="glass pill-btn" title="Live Screen Share Overlay">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+        </svg>
+        <span class="hide-sm">Share</span>
+      </button>
+
+      <button id="btnFullscreen" class="glass pill-btn" title="Fullscreen (F)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+        </svg>
+      </button>
+
+      <button id="btnSettings" class="glass pill-btn" title="Settings">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Pen / Highlighter Sub-Toolbar -->
+  <div id="drawSubPanel" class="glass">
+    <div class="swatch-row">
+      <button class="color-swatch active" data-color="#38bdf8" style="background:#38bdf8;"></button>
+      <button class="color-swatch" data-color="#f43f5e" style="background:#f43f5e;"></button>
+      <button class="color-swatch" data-color="#facc15" style="background:#facc15;"></button>
+      <button class="color-swatch" data-color="#34d399" style="background:#34d399;"></button>
+      <button class="color-swatch" data-color="#ffffff" style="background:#ffffff;"></button>
+    </div>
+    <div style="width:1px;height:20px;background:rgba(148,163,184,0.25);"></div>
+    <div style="display:flex;align-items:center;gap:8px;width:130px;">
+      <span style="font-size:11px;font-family:var(--font-mono);color:var(--text-muted);">PX</span>
+      <input id="strokeSizeSlider" type="range" min="2" max="24" value="5" />
+      <span id="strokeSizeVal" style="font-size:11px;font-family:var(--font-mono);color:var(--accent);min-width:18px;">5</span>
+    </div>
+  </div>
+
+  <!-- Collapsible & Dockable Floating Dock -->
+  <nav id="floatingDock" class="glass pos-bottom">
+    <button id="btnCollapseDock" class="dock-btn" title="Collapse / Expand Dock">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <circle cx="12" cy="12" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
+      </svg>
+    </button>
+
+    <!-- Slide Nav -->
+    <button id="btnPrev" class="dock-btn dock-collapsible" title="Previous Slide (Left Arrow)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+    </button>
+    <div id="slideCounter" class="dock-collapsible">1 / 5</div>
+    <button id="btnNext" class="dock-btn dock-collapsible" title="Next Slide (Right Arrow)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+    </button>
+
+    <div class="dock-divider dock-collapsible"></div>
+
+    <!-- Tools -->
+    <button data-tool="pointer" class="dock-btn tool-btn active dock-collapsible" title="Pointer">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"/></svg>
+    </button>
+    <button data-tool="laser" class="dock-btn tool-btn dock-collapsible" title="Laser Pointer">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" fill="currentColor"/><path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+    </button>
+    <button data-tool="spotlight" class="dock-btn tool-btn dock-collapsible" title="Spotlight Focus">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+    <button data-tool="pen" class="dock-btn tool-btn dock-collapsible" title="Pen">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+    </button>
+    <button data-tool="highlighter" class="dock-btn tool-btn dock-collapsible" title="Highlighter">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l3 7h7l-5.5 4.5L18.5 21 12 16.5 5.5 21l2-7.5L2 9h7l3-7z"/></svg>
+    </button>
+    <button data-tool="eraser" class="dock-btn tool-btn dock-collapsible" title="Eraser">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 20H8.5l-4.5-4.5 9.5-9.5 6.5 6.5-5.5 5.5"/></svg>
+    </button>
+
+    <button id="btnUndo" class="dock-btn dock-collapsible" title="Undo (Ctrl+Z)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 0 1 5 5v2M3 10l4-4m-4 4l4 4"/></svg>
+    </button>
+    <button id="btnRedo" class="dock-btn dock-collapsible" title="Redo (Ctrl+Y)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a5 5 0 0 0-5 5v2m15-7l-4-4m4 4l-4 4"/></svg>
+    </button>
+    <button id="btnClear" class="dock-btn dock-collapsible" title="Clear Slide Annotations">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M8 6V4h8v2m-1 0v14H9V6"/></svg>
+    </button>
+
+    <div class="dock-divider dock-collapsible"></div>
+
+    <!-- Zoom & Slide Utilities -->
+    <button id="btnZoomIn" class="dock-btn dock-collapsible" title="Zoom In">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+    </button>
+    <button id="btnZoomOut" class="dock-btn dock-collapsible" title="Zoom Out">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+    </button>
+    <button id="btnZoomReset" class="dock-btn dock-collapsible" title="Reset Zoom">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M20 9a8 8 0 0 0-14.5-3M4 15a8 8 0 0 0 14.5 3"/></svg>
+    </button>
+    <button id="btnAddBoard" class="dock-btn dock-collapsible" title="Add Blank Whiteboard Slide">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+    <button id="btnBlackout" class="dock-btn dock-collapsible" title="Blackout Screen (B)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+    <button id="btnSavePng" class="dock-btn dock-collapsible" title="Export Annotated Slide as PNG">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+    </button>
+    <button id="btnTouchLock" class="dock-btn dock-collapsible" title="Touch Lock (L)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    </button>
+    <button id="btnDockEdge" class="dock-btn dock-collapsible" title="Dock Edge (Bottom / Left / Right)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+    </button>
+  </nav>
+
+  <!-- 4-Point Calibration Modal -->
+  <div id="calibModal" class="modal-backdrop">
+    <div class="corner-target corner-tl"><svg viewBox="0 0 54 54"><path d="M4 24V4H24" fill="none" stroke="#38bdf8" stroke-width="5"/><circle cx="10" cy="10" r="4" fill="#38bdf8"/></svg></div>
+    <div class="corner-target corner-tr"><svg viewBox="0 0 54 54"><path d="M30 4H50V24" fill="none" stroke="#38bdf8" stroke-width="5"/><circle cx="44" cy="10" r="4" fill="#38bdf8"/></svg></div>
+    <div class="corner-target corner-br"><svg viewBox="0 0 54 54"><path d="M50 30V50H30" fill="none" stroke="#38bdf8" stroke-width="5"/><circle cx="44" cy="44" r="4" fill="#38bdf8"/></svg></div>
+    <div class="corner-target corner-bl"><svg viewBox="0 0 54 54"><path d="M24 50H4V30" fill="none" stroke="#38bdf8" stroke-width="5"/><circle cx="10" cy="44" r="4" fill="#38bdf8"/></svg></div>
+
+    <div class="glass modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">4-Point Projector Screen Calibration</h2>
+          <p class="modal-sub">Drag TL, TR, BR, BL onto the 4 corners of your projected wall. Persists automatically in browser storage.</p>
+        </div>
+        <button id="btnCloseCalib" class="dock-btn" style="min-width:34px;min-height:34px;">✕</button>
+      </div>
+
+      <div class="calib-box">
+        <canvas id="calibCanvas"></canvas>
+      </div>
+
+      <div class="row-between">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <select id="calibCameraSelect" class="ui-select">
+            <option value="">Default Webcam</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#cbd5e1;cursor:pointer;">
+            <input id="calibMirrorToggle" type="checkbox" checked />
+            <span>Mirror Camera</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btnResetCalib" class="btn-action">Reset</button>
+          <button id="btnSaveCalib" class="btn-action primary">Save Calibration</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="glass modal-card narrow">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">AirTouch Settings</h2>
+          <p class="modal-sub">Tune One-Euro smoothing, pinch hysteresis, and dwell-click.</p>
+        </div>
+        <button id="btnCloseSettings" class="dock-btn" style="min-width:34px;min-height:34px;">✕</button>
+      </div>
+
+      <div class="setting-block">
+        <div class="row-between">
+          <span style="font-size:13px;font-weight:600;">Dwell-Click Mode (700ms)</span>
+          <input id="setDwell" type="checkbox" style="width:18px;height:18px;cursor:pointer;" />
+        </div>
+      </div>
+
+      <div class="setting-block">
+        <div class="setting-label"><span>One-Euro MinCutoff (Hover Stability)</span><span id="valMinCutoff" class="val">1.2</span></div>
+        <input id="setMinCutoff" type="range" min="0.2" max="4.0" step="0.1" value="1.2" />
+      </div>
+
+      <div class="setting-block">
+        <div class="setting-label"><span>One-Euro Beta (Fast-Move Speed)</span><span id="valBeta" class="val">0.04</span></div>
+        <input id="setBeta" type="range" min="0.00" max="0.20" step="0.01" value="0.04" />
+      </div>
+
+      <div class="setting-block">
+        <div class="setting-label"><span>Pinch-Down Threshold</span><span id="valPinchDown" class="val">0.34</span></div>
+        <input id="setPinchDown" type="range" min="0.20" max="0.50" step="0.02" value="0.34" />
+      </div>
+
+      <div class="setting-block">
+        <div class="setting-label"><span>Pinch-Release Threshold</span><span id="valPinchUp" class="val">0.46</span></div>
+        <input id="setPinchUp" type="range" min="0.30" max="0.65" step="0.02" value="0.46" />
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+        <button id="btnDoneSettings" class="btn-action primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast Container -->
+  <div id="toastContainer"></div>
+
+  <!-- =======================================================================
+       100% SELF-CONTAINED INSTANT-BOOT VANILLA JAVASCRIPT
+       ======================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* ---------------------------------------------------------------------
+         1. PURE-JS ONE-EURO FILTER (ADAPTIVE LOW-LATENCY CURSOR SMOOTHING)
+         --------------------------------------------------------------------- */
+      class LowPassFilter {
+        constructor(alpha) {
+          this.a = alpha;
+          this.s = 0;
+          this.initialized = false;
+        }
+        filter(val, alpha) {
+          if (alpha !== undefined) this.a = Math.max(0.0001, Math.min(1, alpha));
+          if (!this.initialized) {
+            this.s = val;
+            this.initialized = true;
+            return val;
+          }
+          this.s = this.a * val + (1 - this.a) * this.s;
+          return this.s;
+        }
+        reset() { this.initialized = false; }
+      }
+
+      class OneEuroFilter {
+        constructor(minCutoff = 1.2, beta = 0.04, dCutoff = 1.0) {
+          this.minCutoff = minCutoff;
+          this.beta = beta;
+          this.dCutoff = dCutoff;
+          this.xF = new LowPassFilter(1);
+          this.dxF = new LowPassFilter(1);
+          this.lastTime = null;
+        }
+        alpha(cutoff, dt) {
+          const tau = 1 / (2 * Math.PI * cutoff);
+          return 1 / (1 + tau / dt);
+        }
+        filter(val, tMs) {
+          if (this.lastTime === null) {
+            this.lastTime = tMs;
+            return this.xF.filter(val, 1);
+          }
+          const dt = Math.max(0.001, (tMs - this.lastTime) / 1000);
+          this.lastTime = tMs;
+          const dVal = this.xF.initialized ? (val - this.xF.s) / dt : 0;
+          const edVal = this.dxF.filter(dVal, this.alpha(this.dCutoff, dt));
+          const cutoff = this.minCutoff + this.beta * Math.abs(edVal);
+          return this.xF.filter(val, this.alpha(cutoff, dt));
+        }
+        reset() {
+          this.xF.reset();
+          this.dxF.reset();
+          this.lastTime = null;
+        }
+      }
+
+      /* ---------------------------------------------------------------------
+         2. PURE-JS 8-DOF 3x3 HOMOGRAPHY SOLVER (ZERO OPENCV)
+         --------------------------------------------------------------------- */
+      class HomographySolver {
+        constructor() {
+          this.defaultQuad = [
+            { x: 0.14, y: 0.14 },
+            { x: 0.86, y: 0.10 },
+            { x: 0.90, y: 0.88 },
+            { x: 0.10, y: 0.84 },
+          ];
+          this.srcPoints = this.defaultQuad.map((p) => ({ ...p }));
+          this.dstPoints = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+          this.matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+          this.load();
+          this.compute();
+        }
+        load() {
+          try {
+            const raw = localStorage.getItem('airtouch_homography_v2');
+            if (raw) {
+              const pts = JSON.parse(raw);
+              if (Array.isArray(pts) && pts.length === 4) this.srcPoints = pts;
+            }
+          } catch (_) {}
+        }
+        save() {
+          try {
+            localStorage.setItem('airtouch_homography_v2', JSON.stringify(this.srcPoints));
+          } catch (_) {}
+        }
+        reset() {
+          this.srcPoints = [
+            { x: 0.08, y: 0.08 },
+            { x: 0.92, y: 0.08 },
+            { x: 0.92, y: 0.92 },
+            { x: 0.08, y: 0.92 },
+          ];
+          this.compute();
+          this.save();
+        }
+        compute() {
+          const A = [];
+          const b = [];
+          for (let i = 0; i < 4; i++) {
+            const { x: sx, y: sy } = this.srcPoints[i];
+            const { x: dx, y: dy } = this.dstPoints[i];
+            A.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy]);
+            b.push(dx);
+            A.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy]);
+            b.push(dy);
+          }
+          const h = this.solve8x8(A, b);
+          if (h) this.matrix = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+        }
+        solve8x8(A, b) {
+          const n = 8;
+          const M = A.map((r, i) => r.concat(b[i]));
+          for (let c = 0; c < n; c++) {
+            let maxR = c;
+            for (let r = c + 1; r < n; r++) {
+              if (Math.abs(M[r][c]) > Math.abs(M[maxR][c])) maxR = r;
+            }
+            [M[c], M[maxR]] = [M[maxR], M[c]];
+            if (Math.abs(M[c][c]) < 1e-10) return null;
+            for (let r = c + 1; r < n; r++) {
+              const f = M[r][c] / M[c][c];
+              for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+            }
+          }
+          const x = new Array(n).fill(0);
+          for (let i = n - 1; i >= 0; i--) {
+            let sum = M[i][n];
+            for (let j = i + 1; j < n; j++) sum -= M[i][j] * x[j];
+            x[i] = sum / M[i][i];
+          }
+          return x;
+        }
+        mapPoint(u, v) {
+          const m = this.matrix;
+          const w = m[6] * u + m[7] * v + m[8];
+          if (Math.abs(w) < 1e-8) return { x: 0.5, y: 0.5 };
+          return {
+            x: (m[0] * u + m[1] * v + m[2]) / w,
+            y: (m[3] * u + m[4] * v + m[5]) / w,
+          };
+        }
+      }
+
+      /* ---------------------------------------------------------------------
+         3. BUILT-IN LOCAL MOTION TRACKER (FALLBACK IF MEDIAPIPE CDN FAILS)
+         --------------------------------------------------------------------- */
+      class LocalMotionTracker {
+        constructor() {
+          this.w = 160;
+          this.h = 120;
+          this.canvas = document.createElement('canvas');
+          this.canvas.width = this.w;
+          this.canvas.height = this.h;
+          this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+          this.prevData = null;
+        }
+        detect(video) {
+          this.ctx.drawImage(video, 0, 0, this.w, this.h);
+          const frame = this.ctx.getImageData(0, 0, this.w, this.h).data;
+          if (!this.prevData) {
+            this.prevData = new Uint8ClampedArray(frame);
+            return null;
+          }
+          let sumX = 0, sumY = 0, count = 0;
+          for (let y = 0; y < this.h; y += 2) {
+            for (let x = 0; x < this.w; x += 2) {
+              const i = (y * this.w + x) * 4;
+              const diff =
+                Math.abs(frame[i] - this.prevData[i]) +
+                Math.abs(frame[i + 1] - this.prevData[i + 1]) +
+                Math.abs(frame[i + 2] - this.prevData[i + 2]);
+              if (diff > 75) {
+                sumX += x;
+                sumY += y;
+                count++;
+              }
+            }
+          }
+          this.prevData.set(frame);
+          if (count < 12) return null;
+          return {
+            x: sumX / count / this.w,
+            y: sumY / count / this.h,
+            intensity: count,
+          };
+        }
+      }
+
+      /* ---------------------------------------------------------------------
+         4. APPLICATION STATE & DOM REFERENCES
+         --------------------------------------------------------------------- */
+      const state = {
+        mode: 'sim', // 'sim' | 'mediapipe' | 'local'
+        tool: 'pointer',
+        penColor: '#38bdf8',
+        strokeSize: 5,
+        touchLocked: false,
+        blackout: false,
+        screenShareActive: false,
+        mirrorCamera: true,
+        dwellClick: false,
+        pinchDown: 0.34,
+        pinchUp: 0.46,
+
+        slides: [],
+        currentSlide: 0,
+        annotations: {}, // slideIdx -> Stroke[]
+        redoStack: {},   // slideIdx -> Stroke[]
+        pdfCache: new Map(),
+
+        transform: { scale: 1, offsetX: 0, offsetY: 0 },
+
+        pointer: { x: 0, y: 0, visible: false, pinching: false },
+        rawTip: null,
+        laserTrail: [],
+        activeStroke: null,
+        isDrawing: false,
+        isPanning: false,
+        panStart: { x: 0, y: 0 },
+
+        dwell: { anchorX: 0, anchorY: 0, startTime: 0, progress: 0, fired: false },
+        twoHandZoom: { active: false, startDist: 1, startScale: 1, startMid: { x: 0, y: 0 }, startOffset: { x: 0, y: 0 } },
+        palmHistory: [],
+        fistStart: 0,
+        lastGestureTime: 0,
+
+        fpsFrames: 0,
+        fpsLast: performance.now(),
+        inferenceMs: 0,
+      };
+
+      const stage = document.getElementById('stage');
+      const slideCanvas = document.getElementById('slideCanvas');
+      const slideCtx = slideCanvas.getContext('2d', { alpha: false });
+      const annotationCanvas = document.getElementById('annotationCanvas');
+      const annotationCtx = annotationCanvas.getContext('2d');
+      const overlayCanvas = document.getElementById('overlayCanvas');
+      const overlayCtx = overlayCanvas.getContext('2d');
+      const screenShareVideo = document.getElementById('screenShareVideo');
+      const webcamVideo = document.getElementById('webcamVideo');
+
+      const homography = new HomographySolver();
+      const filterX = new OneEuroFilter(1.2, 0.04, 1.0);
+      const filterY = new OneEuroFilter(1.2, 0.04, 1.0);
+      const localTracker = new LocalMotionTracker();
+
+      let handLandmarker = null;
+      let cameraStream = null;
+      let screenStream = null;
+      let lastVideoTime = -1;
+
+      /* ---------------------------------------------------------------------
+         5. TOAST NOTIFICATIONS & STATUS PILL
+         --------------------------------------------------------------------- */
+      function showToast(msg, type = 'info') {
+        const box = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        el.className = `glass toast ${type}`;
+        el.textContent = msg;
+        box.appendChild(el);
+        requestAnimationFrame(() => el.classList.add('show'));
+        setTimeout(() => {
+          el.classList.remove('show');
+          setTimeout(() => el.remove(), 240);
+        }, 3400);
+      }
+
+      function updateModeUI(label, dotClass, engineLabel) {
+        document.getElementById('modeText').textContent = label;
+        const dot = document.getElementById('modeDot');
+        dot.className = `status-dot ${dotClass || ''}`;
+        if (engineLabel) document.getElementById('hudEngine').textContent = engineLabel;
+      }
+
+      /* ---------------------------------------------------------------------
+         6. BUILT-IN 5-SLIDE INTERACTIVE DEMO DECK (ZERO DEPENDENCIES)
+         --------------------------------------------------------------------- */
+      function wrapText(ctx, text, x, y, maxW, lineH) {
+        const words = text.split(' ');
+        let line = '';
+        for (let i = 0; i < words.length; i++) {
+          const test = line + words[i] + ' ';
+          if (ctx.measureText(test).width > maxW && i > 0) {
+            ctx.fillText(line.trim(), x, y);
+            line = words[i] + ' ';
+            y += lineH;
+          } else {
+            line = test;
+          }
+        }
+        if (line.trim()) ctx.fillText(line.trim(), x, y);
+      }
+
+      function makeBaseSlide(drawFn) {
+        const W = 1920, H = 1080;
+        const c = document.createElement('canvas');
+        c.width = W;
+        c.height = H;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, '#070d1b');
+        g.addColorStop(1, '#0f172a');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.strokeStyle = 'rgba(148,163,184,0.05)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < W; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+        for (let y = 0; y < H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+        drawFn(ctx, W, H);
+        return c;
+      }
+
+      function createWhiteboardCanvas() {
+        const c = document.createElement('canvas');
+        c.width = 1920;
+        c.height = 1080;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#0c1322';
+        ctx.fillRect(0, 0, 1920, 1080);
+        ctx.fillStyle = 'rgba(148,163,184,0.22)';
+        for (let x = 48; x < 1920; x += 48) {
+          for (let y = 48; y < 1080; y += 48) {
+            ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.fillStyle = 'rgba(148,163,184,0.4)';
+        ctx.font = '600 22px monospace';
+        ctx.fillText('LIVE WHITEBOARD — PICK PEN OR HIGHLIGHTER BELOW TO DRAW', 64, 72);
+        return c;
+      }
+
+      function buildDemoDeck() {
+        // Slide 1: Hero Cover
+        const s1 = makeBaseSlide((ctx, w, h) => {
+          const rad = ctx.createRadialGradient(w * 0.5, h * 0.42, 30, w * 0.5, h * 0.42, 680);
+          rad.addColorStop(0, 'rgba(56,189,248,0.18)');
+          rad.addColorStop(1, 'rgba(56,189,248,0)');
+          ctx.fillStyle = rad;
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 24px monospace';
+          ctx.fillText('ZERO-SERVER VIRTUAL WALL TOUCHSCREEN', w / 2, h * 0.30);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '800 112px sans-serif';
+          ctx.fillText('AirTouch Projector', w / 2, h * 0.44);
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '400 32px sans-serif';
+          ctx.fillText('Turn any projector wall into a low-latency touchscreen using only your webcam.', w / 2, h * 0.53);
+
+          const steps = [
+            '1. Test tools now in Sim Mode',
+            '2. Click Enable Camera',
+            '3. Calibrate 4 wall corners',
+            '4. Drop PDF / PPTX anytime',
+          ];
+          const startX = w / 2 - 740;
+          steps.forEach((st, i) => {
+            const x = startX + i * 380;
+            const y = h * 0.65;
+            ctx.fillStyle = 'rgba(15,23,42,0.88)';
+            ctx.strokeStyle = 'rgba(56,189,248,0.42)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(x, y, 345, 76, 16);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '600 21px sans-serif';
+            ctx.fillText(st, x + 172, y + 46);
+          });
+        });
+
+        // Slide 2: Architecture Pipeline
+        const s2 = makeBaseSlide((ctx) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 24px monospace';
+          ctx.fillText('02 / ARCHITECTURE', 110, 125);
+          ctx.fillStyle = '#fff';
+          ctx.font = '800 62px sans-serif';
+          ctx.fillText('Zero-Server Vision Pipeline', 110, 205);
+
+          const boxes = [
+            { t: '1. Webcam 60fps', d: 'Lazy GPU MediaPipe\n+ Local Fallback', c: '#38bdf8' },
+            { t: '2. Homography', d: 'Pure-JS 8-DOF 3×3\n< 0.05ms Mapping', c: '#818cf8' },
+            { t: '3. One-Euro Filter', d: 'Jitter-Free Hover\nZero Stroke Lag', c: '#34d399' },
+            { t: '4. 3-Layer Canvas', d: 'Slides + Vector Ink\n+ 60fps Overlay', c: '#f472b6' },
+          ];
+          boxes.forEach((b, i) => {
+            const x = 110 + i * 440;
+            const y = 390;
+            ctx.fillStyle = 'rgba(15,23,42,0.92)';
+            ctx.strokeStyle = b.c;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(x, y, 375, 290, 24);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = b.c;
+            ctx.font = '700 32px sans-serif';
+            ctx.fillText(b.t, x + 32, y + 84);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '400 26px sans-serif';
+            b.d.split('\n').forEach((ln, li) => ctx.fillText(ln, x + 32, y + 155 + li * 44));
+            if (i < boxes.length - 1) {
+              ctx.strokeStyle = '#64748b';
+              ctx.lineWidth = 4;
+              ctx.beginPath(); ctx.moveTo(x + 382, y + 145); ctx.lineTo(x + 432, y + 145); ctx.stroke();
+            }
+          });
+        });
+
+        // Slide 3: Calibration & Gesture Reference
+        const s3 = makeBaseSlide((ctx) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 24px monospace';
+          ctx.fillText('03 / GESTURES', 110, 125);
+          ctx.fillStyle = '#fff';
+          ctx.font = '800 62px sans-serif';
+          ctx.fillText('Touch & Air Gesture Reference', 110, 205);
+
+          const items = [
+            { tag: 'PINCH', title: 'Pinch-to-Click & Draw', desc: 'Touch thumb + index tip to click dock buttons, draw ink, or pan zoomed slides.' },
+            { tag: '2-HAND', title: 'Two-Hand Pinch Zoom', desc: 'Pinch with both hands simultaneously to zoom and pan charts smoothly.' },
+            { tag: 'SWIPE', title: 'Open Palm Air Swipe', desc: 'Quick horizontal open-palm swipe left or right to advance or go back.' },
+            { tag: 'LOCK', title: '1.2s Closed Fist Lock', desc: 'Hold a closed fist to pause/resume tracking while speaking naturally.' },
+          ];
+          items.forEach((it, i) => {
+            const col = i % 2, row = Math.floor(i / 2);
+            const x = 110 + col * 865, y = 300 + row * 320;
+            ctx.fillStyle = 'rgba(30,41,59,0.72)';
+            ctx.strokeStyle = 'rgba(148,163,184,0.24)';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.roundRect(x, y, 820, 270, 24); ctx.fill(); ctx.stroke();
+
+            ctx.fillStyle = 'rgba(56,189,248,0.18)';
+            ctx.beginPath(); ctx.roundRect(x + 36, y + 36, 130, 44, 10); ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.font = '700 20px monospace';
+            ctx.fillText(it.tag, x + 56, y + 66);
+
+            ctx.fillStyle = '#fff';
+            ctx.font = '700 34px sans-serif';
+            ctx.fillText(it.title, x + 36, y + 132);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '400 25px sans-serif';
+            wrapText(ctx, it.desc, x + 36, y + 180, 740, 36);
+          });
+        });
+
+        // Slide 4: Quarterly Analytics Bar + Line Chart
+        const s4 = makeBaseSlide((ctx) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 24px monospace';
+          ctx.fillText('04 / ANALYTICS DEMO', 110, 125);
+          ctx.fillStyle = '#fff';
+          ctx.font = '800 56px sans-serif';
+          ctx.fillText('Quarterly Revenue — Try Laser, Spotlight & Pen', 110, 200);
+
+          const data = [
+            { q: 'Q1', bar: 44, line: 38, col: '#38bdf8' },
+            { q: 'Q2', bar: 61, line: 55, col: '#60a5fa' },
+            { q: 'Q3', bar: 76, line: 72, col: '#818cf8' },
+            { q: 'Q4', bar: 94, line: 91, col: '#34d399' },
+          ];
+          const baseY = 880, chartH = 520;
+          ctx.strokeStyle = 'rgba(148,163,184,0.2)';
+          ctx.lineWidth = 2;
+          for (let i = 0; i <= 4; i++) {
+            const y = baseY - (chartH * i) / 4;
+            ctx.beginPath(); ctx.moveTo(160, y); ctx.lineTo(1760, y); ctx.stroke();
+          }
+
+          const pts = [];
+          data.forEach((d, i) => {
+            const x = 280 + i * 380;
+            const bh = (d.bar / 100) * chartH;
+            ctx.fillStyle = d.col;
+            ctx.beginPath();
+            ctx.roundRect(x, baseY - bh, 170, bh, [16, 16, 0, 0]);
+            ctx.fill();
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#fff';
+            ctx.font = '700 32px monospace';
+            ctx.fillText(`${d.bar}%`, x + 85, baseY - bh - 22);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '600 28px sans-serif';
+            ctx.fillText(d.q, x + 85, baseY + 52);
+
+            pts.push({ x: x + 85, y: baseY - (d.line / 100) * chartH });
+          });
+
+          // Trend Line Overlay
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+          ctx.stroke();
+          pts.forEach((p) => {
+            ctx.fillStyle = '#0f172a';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          });
+        });
+
+        // Slide 5: Whiteboard
+        const s5 = createWhiteboardCanvas();
+
+        state.slides = [
+          { type: 'demo', canvas: s1 },
+          { type: 'demo', canvas: s2 },
+          { type: 'demo', canvas: s3 },
+          { type: 'demo', canvas: s4 },
+          { type: 'whiteboard', canvas: s5 },
+        ];
+      }
+
+      /* ---------------------------------------------------------------------
+         7. 3-LAYER DECOUPLED CANVAS RENDERING
+         --------------------------------------------------------------------- */
+      function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = stage.clientWidth || window.innerWidth;
+        const h = stage.clientHeight || window.innerHeight;
+        [slideCanvas, annotationCanvas, overlayCanvas].forEach((c) => {
+          c.width = Math.floor(w * dpr);
+          c.height = Math.floor(h * dpr);
+          const ctx = c.getContext('2d');
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        });
+        renderLayer1();
+        renderLayer2();
+      }
+
+      function getFitRect(srcW, srcH) {
+        const vw = stage.clientWidth || window.innerWidth;
+        const vh = stage.clientHeight || window.innerHeight;
+        const s = Math.min(vw / srcW, vh / srcH);
+        const dw = srcW * s, dh = srcH * s;
+        return { x: (vw - dw) / 2, y: (vh - dh) / 2, w: dw, h: dh };
+      }
+
+      async function renderLayer1() {
+        const vw = stage.clientWidth || window.innerWidth;
+        const vh = stage.clientHeight || window.innerHeight;
+        slideCtx.fillStyle = '#060a13';
+        slideCtx.fillRect(0, 0, vw, vh);
+        if (state.screenShareActive) return;
+
+        const slide = state.slides[state.currentSlide];
+        if (!slide) return;
+
+        let src = slide.canvas;
+        if (slide.type === 'pdf') {
+          src = await getPdfPageCanvas(slide.pdfDoc, slide.pageNum);
+          preloadAdjacentPdf(slide.pdfDoc, slide.pageNum);
+        }
+        if (!src) return;
+
+        const fit = getFitRect(src.width, src.height);
+        slideCtx.save();
+        slideCtx.translate(state.transform.offsetX, state.transform.offsetY);
+        slideCtx.scale(state.transform.scale, state.transform.scale);
+        slideCtx.drawImage(src, fit.x, fit.y, fit.w, fit.h);
+        slideCtx.restore();
+      }
+
+      function renderLayer2() {
+        const vw = stage.clientWidth || window.innerWidth;
+        const vh = stage.clientHeight || window.innerHeight;
+        annotationCtx.clearRect(0, 0, vw, vh);
+
+        const strokes = state.annotations[state.currentSlide] || [];
+        if (!strokes.length) return;
+
+        annotationCtx.save();
+        annotationCtx.translate(state.transform.offsetX, state.transform.offsetY);
+        annotationCtx.scale(state.transform.scale, state.transform.scale);
+        for (const st of strokes) {
+          if (st.points.length < 2) continue;
+          annotationCtx.save();
+          annotationCtx.lineCap = 'round';
+          annotationCtx.lineJoin = 'round';
+          if (st.tool === 'eraser') {
+            annotationCtx.globalCompositeOperation = 'destination-out';
+            annotationCtx.lineWidth = st.width * 3.4;
+            annotationCtx.strokeStyle = 'rgba(0,0,0,1)';
+          } else if (st.tool === 'highlighter') {
+            annotationCtx.globalAlpha = 0.34;
+            annotationCtx.lineWidth = st.width * 3.5;
+            annotationCtx.strokeStyle = st.color;
+          } else {
+            annotationCtx.lineWidth = st.width;
+            annotationCtx.strokeStyle = st.color;
+          }
+          annotationCtx.beginPath();
+          annotationCtx.moveTo(st.points[0].x, st.points[0].y);
+          for (let i = 1; i < st.points.length; i++) {
+            annotationCtx.lineTo(st.points[i].x, st.points[i].y);
+          }
+          annotationCtx.stroke();
+          annotationCtx.restore();
+        }
+        annotationCtx.restore();
+      }
+
+      function screenToWorld(x, y) {
+        return {
+          x: (x - state.transform.offsetX) / state.transform.scale,
+          y: (y - state.transform.offsetY) / state.transform.scale,
+        };
+      }
+
+      /* ---------------------------------------------------------------------
+         8. LAZY ON-DEMAND SCRIPT LOADER + PDF / PPTX / IMAGE PARSERS
+         --------------------------------------------------------------------- */
+      function loadScriptWithTimeout(url, timeoutMs = 12000) {
+        return new Promise((resolve, reject) => {
+          const existing = document.querySelector(`script[src="${url}"]`);
+          if (existing && existing.dataset.loaded === '1') return resolve();
+          const s = document.createElement('script');
+          s.src = url;
+          s.async = true;
+          const timer = setTimeout(() => reject(new Error('Script load timeout')), timeoutMs);
+          s.onload = () => { clearTimeout(timer); s.dataset.loaded = '1'; resolve(); };
+          s.onerror = () => { clearTimeout(timer); reject(new Error('Script load failed')); };
+          document.head.appendChild(s);
+        });
+      }
+
+      async function getPdfPageCanvas(pdfDoc, pageNum) {
+        if (state.pdfCache.has(pageNum)) return state.pdfCache.get(pageNum);
+        const page = await pdfDoc.getPage(pageNum);
+        const vp = page.getViewport({ scale: 2.0 });
+        const c = document.createElement('canvas');
+        c.width = vp.width;
+        c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        state.pdfCache.set(pageNum, c);
+        return c;
+      }
+
+      function preloadAdjacentPdf(pdfDoc, pageNum) {
+        [pageNum + 1, pageNum - 1].forEach((p) => {
+          if (p >= 1 && p <= pdfDoc.numPages && !state.pdfCache.has(p)) {
+            getPdfPageCanvas(pdfDoc, p).catch(() => {});
+          }
+        });
+      }
+
+      async function handleFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        const first = files[0];
+        const ext = first.name.split('.').pop().toLowerCase();
+
+        if (ext === 'pdf') {
+          try {
+            showToast('Loading PDF.js engine...', 'info');
+            await loadScriptWithTimeout('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            const buf = await first.arrayBuffer();
+            const pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
+            state.pdfCache.clear();
+            state.annotations = {};
+            state.redoStack = {};
+            state.slides = [];
+            for (let i = 1; i <= pdfDoc.numPages; i++) {
+              state.slides.push({ type: 'pdf', pdfDoc, pageNum: i });
+            }
+            state.currentSlide = 0;
+            resetZoom(false);
+            updateSlideCounter();
+            await renderLayer1();
+            renderLayer2();
+            showToast(`Loaded ${pdfDoc.numPages} PDF slides (pre-render cache active).`, 'success');
+          } catch (e) {
+            showToast('Could not load PDF (check network or file).', 'error');
+          }
+        } else if (ext === 'pptx') {
+          try {
+            showToast('Loading JSZip to parse PPTX...', 'info');
+            await loadScriptWithTimeout('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+            const zip = await window.JSZip.loadAsync(first);
+            const slideKeys = Object.keys(zip.files)
+              .filter((k) => /^ppt\/slides\/slide\d+\.xml$/.test(k))
+              .sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+            if (!slideKeys.length) throw new Error('No slides');
+
+            const parser = new DOMParser();
+            const parsedSlides = [];
+            for (let i = 0; i < slideKeys.length; i++) {
+              const xml = await zip.files[slideKeys[i]].async('text');
+              const doc = parser.parseFromString(xml, 'application/xml');
+              const texts = Array.from(doc.getElementsByTagName('a:t')).map((n) => n.textContent.trim()).filter(Boolean);
+              const c = makeBaseSlide((ctx) => {
+                ctx.textAlign = 'left';
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = '700 22px monospace';
+                ctx.fillText(`SLIDE ${i + 1}`, 110, 100);
+                let y = 190;
+                texts.forEach((t, ti) => {
+                  if (y > 960) return;
+                  ctx.fillStyle = ti === 0 ? '#ffffff' : '#cbd5e1';
+                  ctx.font = ti === 0 ? '800 54px sans-serif' : '400 32px sans-serif';
+                  wrapText(ctx, t, 110, y, 1700, ti === 0 ? 66 : 44);
+                  y += ti === 0 ? 110 : 62;
+                });
+              });
+              parsedSlides.push({ type: 'pptx', canvas: c });
+            }
+            state.slides = parsedSlides;
+            state.annotations = {};
+            state.redoStack = {};
+            state.currentSlide = 0;
+            resetZoom(false);
+            updateSlideCounter();
+            renderLayer1();
+            renderLayer2();
+            showToast('PPTX loaded! For 100% exact fonts & layouts, export as PDF.', 'warn');
+          } catch (e) {
+            showToast('Failed to parse PPTX file.', 'error');
+          }
+        } else if (first.type.startsWith('image/')) {
+          const imgs = files.filter((f) => f.type.startsWith('image/'));
+          const deck = [];
+          for (const f of imgs) {
+            const url = URL.createObjectURL(f);
+            const img = await new Promise((res, rej) => {
+              const im = new Image();
+              im.onload = () => res(im);
+              im.onerror = rej;
+              im.src = url;
+            });
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+            c.getContext('2d').drawImage(img, 0, 0);
+            URL.revokeObjectURL(url);
+            deck.push({ type: 'image', canvas: c });
+          }
+          state.slides = deck;
+          state.annotations = {};
+          state.redoStack = {};
+          state.currentSlide = 0;
+          resetZoom(false);
+          updateSlideCounter();
+          renderLayer1();
+          renderLayer2();
+          showToast(`Loaded ${deck.length} image slide(s).`, 'success');
+        } else {
+          showToast('Unsupported file. Drop PDF, PPTX, or PNG/JPG/WebP.', 'warn');
+        }
+      }
+
+      /* ---------------------------------------------------------------------
+         9. LAZY WEBCAM + MEDIAPIPE (12s TIMEOUT + BUILT-IN FALLBACK TRACKER)
+         --------------------------------------------------------------------- */
+      async function enableCamera(deviceId = '') {
+        const btnLabel = document.getElementById('btnCameraLabel');
+        updateModeUI('Requesting webcam...', 'blue', 'INIT');
+
+        try {
+          if (cameraStream) cameraStream.getTracks().forEach((t) => t.stop());
+          const constraints = {
+            video: {
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+              frameRate: { ideal: 60, min: 30 },
+              ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
+            },
+            audio: false,
+          };
+          cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+          webcamVideo.srcObject = cameraStream;
+          await webcamVideo.play();
+          populateCameraDevices();
+        } catch (err) {
+          stopCamera();
+          showToast('Camera permission denied or unavailable. Staying in Sim Mode.', 'warn');
+          return;
+        }
+
+        // Lazy load MediaPipe with 12-second timeout
+        updateModeUI('Loading MediaPipe GPU...', 'blue', 'LOAD');
+        btnLabel.textContent = 'Disable Camera';
+        document.getElementById('btnCamera').classList.add('active');
+
+        try {
+          if (!handLandmarker) {
+            const loadPromise = (async () => {
+              const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+              const fileset = await vision.FilesetResolver.forVisionTasks(
+                'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+              );
+              const model = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+              try {
+                handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+                  baseOptions: { modelAssetPath: model, delegate: 'GPU' },
+                  runningMode: 'VIDEO',
+                  numHands: 2,
+                });
+                return 'GPU';
+              } catch (_) {
+                handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+                  baseOptions: { modelAssetPath: model, delegate: 'CPU' },
+                  runningMode: 'VIDEO',
+                  numHands: 2,
+                });
+                return 'CPU';
+              }
+            })();
+
+            const timeoutPromise = new Promise((_, rej) =>
+              setTimeout(() => rej(new Error('MediaPipe timeout')), 12000)
+            );
+            const delegate = await Promise.race([loadPromise, timeoutPromise]);
+            state.mode = 'mediapipe';
+            updateModeUI('Camera AI', 'green', `MP-${delegate}`);
+            showToast(`MediaPipe Hand Tracking active (${delegate}).`, 'success');
+          } else {
+            state.mode = 'mediapipe';
+            updateModeUI('Camera AI', 'green', 'MP-AI');
+          }
+        } catch (e) {
+          // Automatic Built-in Local Tracker Fallback
+          state.mode = 'local';
+          updateModeUI('Local Tracker', 'green', 'LOCAL');
+          showToast('MediaPipe CDN unavailable — switched to Built-in Local Tracking Mode.', 'warn');
+        }
+      }
+
+      function stopCamera() {
+        if (cameraStream) cameraStream.getTracks().forEach((t) => t.stop());
+        cameraStream = null;
+        state.mode = 'sim';
+        state.rawTip = null;
+        document.getElementById('btnCameraLabel').textContent = 'Enable Camera';
+        document.getElementById('btnCamera').classList.remove('active');
+        updateModeUI(state.touchLocked ? 'Touch Locked' : 'Sim Mode', state.touchLocked ? 'red' : '', 'SIM');
+      }
+
+      async function populateCameraDevices() {
+        try {
+          const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+          const sel = document.getElementById('calibCameraSelect');
+          sel.innerHTML = '';
+          devs.forEach((d, i) => {
+            const opt = document.createElement('option');
+            opt.value = d.deviceId;
+            opt.textContent = d.label || `Camera ${i + 1}`;
+            sel.appendChild(opt);
+          });
+        } catch (_) {}
+      }
+
+      /* ---------------------------------------------------------------------
+         10. GESTURE ENGINE (PINCH, DWELL, 2-HAND ZOOM, PALM SWIPE, FIST LOCK)
+         --------------------------------------------------------------------- */
+      function dist2D(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+      function processMediaPipeHands(res, now) {
+        const hands = res.landmarks || [];
+        if (!hands.length) {
+          state.pointer.visible = false;
+          state.rawTip = null;
+          state.twoHandZoom.active = false;
+          state.fistStart = 0;
+          if (state.pointer.pinching) { state.pointer.pinching = false; onPointerUp(); }
+          return;
+        }
+
+        const h0 = hands[0];
+        const rawX = state.mirrorCamera ? 1 - h0[8].x : h0[8].x;
+        const rawY = h0[8].y;
+        state.rawTip = { x: rawX, y: rawY };
+
+        const mapped = homography.mapPoint(rawX, rawY);
+        const vw = stage.clientWidth || window.innerWidth;
+        const vh = stage.clientHeight || window.innerHeight;
+        state.pointer.x = filterX.filter(Math.max(0, Math.min(vw, mapped.x * vw)), now);
+        state.pointer.y = filterY.filter(Math.max(0, Math.min(vh, mapped.y * vh)), now);
+        state.pointer.visible = true;
+
+        const palmSize = Math.max(0.05, dist2D(h0[0], h0[9]));
+        const tipsAvg = ([8, 12, 16, 20].reduce((a, idx) => a + dist2D(h0[idx], h0[0]), 0) / 4) / palmSize;
+
+        // 1.2s Closed Fist -> Touch Lock
+        if (tipsAvg < 1.05) {
+          if (!state.fistStart) state.fistStart = now;
+          if (now - state.fistStart > 1200 && now - state.lastGestureTime > 1500) {
+            state.lastGestureTime = now;
+            state.fistStart = 0;
+            toggleTouchLock();
+          }
+          return;
+        } else {
+          state.fistStart = 0;
+        }
+
+        if (state.touchLocked) return;
+
+        // Two-Hand Pinch Zoom
+        if (hands.length === 2) {
+          const h1 = hands[1];
+          const p0 = dist2D(h0[4], h0[8]) / palmSize;
+          const p1 = dist2D(h1[4], h1[8]) / Math.max(0.05, dist2D(h1[0], h1[9]));
+          if (p0 < state.pinchUp && p1 < state.pinchUp) {
+            const m0 = homography.mapPoint(state.mirrorCamera ? 1 - h0[8].x : h0[8].x, h0[8].y);
+            const m1 = homography.mapPoint(state.mirrorCamera ? 1 - h1[8].x : h1[8].x, h1[8].y);
+            const x0 = m0.x * vw, y0 = m0.y * vh, x1 = m1.x * vw, y1 = m1.y * vh;
+            const d = Math.max(20, Math.hypot(x1 - x0, y1 - y0));
+            const mid = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+            if (!state.twoHandZoom.active) {
+              state.twoHandZoom = {
+                active: true, startDist: d, startScale: state.transform.scale,
+                startMid: mid, startOffset: { x: state.transform.offsetX, y: state.transform.offsetY },
+              };
+            } else {
+              state.transform.scale = Math.max(0.5, Math.min(4.0, state.twoHandZoom.startScale * (d / state.twoHandZoom.startDist)));
+              state.transform.offsetX = state.twoHandZoom.startOffset.x + (mid.x - state.twoHandZoom.startMid.x);
+              state.transform.offsetY = state.twoHandZoom.startOffset.y + (mid.y - state.twoHandZoom.startMid.y);
+              renderLayer1();
+              renderLayer2();
+            }
+            return;
+          }
+        }
+        state.twoHandZoom.active = false;
+
+        // Open Palm Swipe Left/Right -> Next/Prev Slide
+        if (tipsAvg > 1.75 && !state.isDrawing) {
+          const px = state.mirrorCamera ? 1 - h0[9].x : h0[9].x;
+          state.palmHistory.push({ x: px, t: now });
+          state.palmHistory = state.palmHistory.filter((p) => now - p.t < 280);
+          if (state.palmHistory.length >= 4 && now - state.lastGestureTime > 900) {
+            const dx = px - state.palmHistory[0].x;
+            if (dx > 0.24) { state.lastGestureTime = now; state.palmHistory = []; prevSlide(); }
+            else if (dx < -0.24) { state.lastGestureTime = now; state.palmHistory = []; nextSlide(); }
+          }
+        } else {
+          state.palmHistory = [];
+        }
+
+        // Pinch Hysteresis
+        const pinchRatio = dist2D(h0[4], h0[8]) / palmSize;
+        if (!state.pointer.pinching && pinchRatio < state.pinchDown) {
+          state.pointer.pinching = true;
+          onPointerDown(state.pointer.x, state.pointer.y, true);
+        } else if (state.pointer.pinching && pinchRatio > state.pinchUp) {
+          state.pointer.pinching = false;
+          onPointerUp();
+        } else if (state.pointer.pinching) {
+          onPointerMove(state.pointer.x, state.pointer.y);
+        }
+
+        // Optional Dwell-Click
+        if (state.dwellClick && !state.pointer.pinching) {
+          updateDwell(state.pointer.x, state.pointer.y, now);
+        } else {
+          state.dwell.progress = 0;
+        }
+      }
+
+      function updateDwell(x, y, now) {
+        const btn = findButtonAt(x, y);
+        if (!btn) { state.dwell.progress = 0; state.dwell.startTime = 0; state.dwell.fired = false; return; }
+        if (Math.hypot(x - state.dwell.anchorX, y - state.dwell.anchorY) > 20 || !state.dwell.startTime) {
+          state.dwell = { anchorX: x, anchorY: y, startTime: now, progress: 0, fired: false };
+        } else if (!state.dwell.fired) {
+          state.dwell.progress = Math.min(1, (now - state.dwell.startTime) / 700);
+          if (state.dwell.progress >= 1) {
+            state.dwell.fired = true;
+            state.dwell.progress = 0;
+            btn.click();
+          }
+        }
+      }
+
+      function findButtonAt(x, y) {
+        const els = document.elementsFromPoint(x, y);
+        for (const el of els) {
+          const b = el.closest('button');
+          if (b) return b;
+        }
+        return null;
+      }
+
+      function onPointerDown(x, y, fromCamera = false) {
+        if (state.touchLocked) return;
+        const btn = findButtonAt(x, y);
+        if (btn) {
+          if (fromCamera) btn.click();
+          return;
+        }
+        if (state.tool === 'pen' || state.tool === 'highlighter' || state.tool === 'eraser') {
+          state.isDrawing = true;
+          const pt = screenToWorld(x, y);
+          state.activeStroke = { tool: state.tool, color: state.penColor, width: state.strokeSize, points: [pt] };
+          if (!state.annotations[state.currentSlide]) state.annotations[state.currentSlide] = [];
+          state.annotations[state.currentSlide].push(state.activeStroke);
+          state.redoStack[state.currentSlide] = [];
+        } else if (state.tool === 'pointer' && state.transform.scale > 1.01) {
+          state.isPanning = true;
+          state.panStart = { x: x - state.transform.offsetX, y: y - state.transform.offsetY };
+        }
+      }
+
+      function onPointerMove(x, y) {
+        if (state.touchLocked) return;
+        if (state.isDrawing && state.activeStroke) {
+          const pt = screenToWorld(x, y);
+          const last = state.activeStroke.points[state.activeStroke.points.length - 1];
+          if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 1.5) {
+            state.activeStroke.points.push(pt);
+            renderLayer2();
+          }
+        } else if (state.isPanning) {
+          state.transform.offsetX = x - state.panStart.x;
+          state.transform.offsetY = y - state.panStart.y;
+          renderLayer1();
+          renderLayer2();
+        }
+      }
+
+      function onPointerUp() {
+        state.isDrawing = false;
+        state.activeStroke = null;
+        state.isPanning = false;
+      }
+
+      /* ---------------------------------------------------------------------
+         11. HIGH-FPS MAIN LOOP (OVERLAY + CAMERA TRACKING + CALIB PREVIEW)
+         --------------------------------------------------------------------- */
+      function mainLoop(now) {
+        state.fpsFrames++;
+        if (now - state.fpsLast >= 500) {
+          document.getElementById('hudFps').textContent = Math.round((state.fpsFrames * 1000) / (now - state.fpsLast));
+          document.getElementById('hudInf').textContent = `${state.inferenceMs.toFixed(1)}ms`;
+          state.fpsFrames = 0;
+          state.fpsLast = now;
+        }
+
+        if (state.mode === 'mediapipe' && handLandmarker && webcamVideo.readyState >= 2) {
+          if (webcamVideo.currentTime !== lastVideoTime) {
+            lastVideoTime = webcamVideo.currentTime;
+            const t0 = performance.now();
+            const res = handLandmarker.detectForVideo(webcamVideo, now);
+            state.inferenceMs = performance.now() - t0;
+            processMediaPipeHands(res, now);
+          }
+        } else if (state.mode === 'local' && webcamVideo.readyState >= 2) {
+          if (webcamVideo.currentTime !== lastVideoTime) {
+            lastVideoTime = webcamVideo.currentTime;
+            const t0 = performance.now();
+            const hit = localTracker.detect(webcamVideo);
+            state.inferenceMs = performance.now() - t0;
+            if (hit) {
+              const rx = state.mirrorCamera ? 1 - hit.x : hit.x;
+              state.rawTip = { x: rx, y: hit.y };
+              const mapped = homography.mapPoint(rx, hit.y);
+              const vw = stage.clientWidth || window.innerWidth;
+              const vh = stage.clientHeight || window.innerHeight;
+              state.pointer.x = filterX.filter(Math.max(0, Math.min(vw, mapped.x * vw)), now);
+              state.pointer.y = filterY.filter(Math.max(0, Math.min(vh, mapped.y * vh)), now);
+              state.pointer.visible = true;
+            }
+          }
+        }
+
+        renderLayer3(now);
+        if (document.getElementById('calibModal').classList.contains('visible')) {
+          renderCalibPreview();
+        }
+        requestAnimationFrame(mainLoop);
+      }
+
+      function renderLayer3(now) {
+        const vw = stage.clientWidth || window.innerWidth;
+        const vh = stage.clientHeight || window.innerHeight;
+        overlayCtx.clearRect(0, 0, vw, vh);
+
+        const { x, y, visible, pinching } = state.pointer;
+
+        if (state.tool === 'spotlight' && visible) {
+          const g = overlayCtx.createRadialGradient(x, y, 90, x, y, 210);
+          g.addColorStop(0, 'rgba(0,0,0,0)');
+          g.addColorStop(1, 'rgba(2,6,23,0.82)');
+          overlayCtx.fillStyle = g;
+          overlayCtx.fillRect(0, 0, vw, vh);
+        }
+
+        if (state.tool === 'laser' && visible) state.laserTrail.push({ x, y, t: now });
+        state.laserTrail = state.laserTrail.filter((p) => now - p.t < 240);
+        if (state.laserTrail.length > 1) {
+          overlayCtx.save();
+          overlayCtx.lineCap = 'round';
+          for (let i = 1; i < state.laserTrail.length; i++) {
+            const p0 = state.laserTrail[i - 1], p1 = state.laserTrail[i];
+            const a = 1 - (now - p1.t) / 240;
+            overlayCtx.strokeStyle = `rgba(244,63,94,${a * 0.85})`;
+            overlayCtx.lineWidth = 8 * a;
+            overlayCtx.beginPath(); overlayCtx.moveTo(p0.x, p0.y); overlayCtx.lineTo(p1.x, p1.y); overlayCtx.stroke();
+          }
+          overlayCtx.restore();
+        }
+
+        if (visible) {
+          overlayCtx.save();
+          if (state.tool === 'laser') {
+            overlayCtx.shadowColor = '#f43f5e';
+            overlayCtx.shadowBlur = 16;
+            overlayCtx.fillStyle = '#fb7185';
+            overlayCtx.beginPath(); overlayCtx.arc(x, y, 7, 0, Math.PI * 2); overlayCtx.fill();
+          } else {
+            const r = pinching ? 9 : 14;
+            const col = state.touchLocked ? '#f43f5e' : pinching ? '#34d399' : '#38bdf8';
+            overlayCtx.strokeStyle = col;
+            overlayCtx.lineWidth = pinching ? 3.5 : 2.2;
+            overlayCtx.shadowColor = col;
+            overlayCtx.shadowBlur = 10;
+            overlayCtx.beginPath(); overlayCtx.arc(x, y, r, 0, Math.PI * 2); overlayCtx.stroke();
+            overlayCtx.fillStyle = '#fff';
+            overlayCtx.beginPath(); overlayCtx.arc(x, y, 2.5, 0, Math.PI * 2); overlayCtx.fill();
+          }
+          if (state.dwell.progress > 0) {
+            overlayCtx.strokeStyle = '#38bdf8';
+            overlayCtx.lineWidth = 4;
+            overlayCtx.beginPath();
+            overlayCtx.arc(x, y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.dwell.progress);
+            overlayCtx.stroke();
+          }
+          overlayCtx.restore();
+        }
+      }
+
+      /* ---------------------------------------------------------------------
+         12. 4-POINT CALIBRATION MODAL (WITH SIMULATED WALL PREVIEW)
+         --------------------------------------------------------------------- */
+      const calibCanvas = document.getElementById('calibCanvas');
+      const calibCtx = calibCanvas.getContext('2d');
+      let dragIdx = -1;
+
+      function renderCalibPreview() {
+        const rect = calibCanvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        if (calibCanvas.width !== Math.floor(rect.width) || calibCanvas.height !== Math.floor(rect.height)) {
+          calibCanvas.width = Math.floor(rect.width);
+          calibCanvas.height = Math.floor(rect.height);
+        }
+        const w = calibCanvas.width, h = calibCanvas.height;
+        calibCtx.fillStyle = '#090e1a';
+        calibCtx.fillRect(0, 0, w, h);
+
+        if (state.mode !== 'sim' && webcamVideo.readyState >= 2) {
+          calibCtx.save();
+          if (state.mirrorCamera) { calibCtx.translate(w, 0); calibCtx.scale(-1, 1); }
+          calibCtx.drawImage(webcamVideo, 0, 0, w, h);
+          calibCtx.restore();
+        } else {
+          // Simulated angled projector wall room preview
+          calibCtx.strokeStyle = 'rgba(148,163,184,0.1)';
+          for (let x = 0; x < w; x += 28) { calibCtx.beginPath(); calibCtx.moveTo(x, 0); calibCtx.lineTo(x, h); calibCtx.stroke(); }
+          for (let y = 0; y < h; y += 28) { calibCtx.beginPath(); calibCtx.moveTo(0, y); calibCtx.lineTo(w, y); calibCtx.stroke(); }
+
+          calibCtx.fillStyle = 'rgba(30,41,59,0.55)';
+          calibCtx.beginPath();
+          calibCtx.moveTo(w * 0.14, h * 0.14);
+          calibCtx.lineTo(w * 0.86, h * 0.10);
+          calibCtx.lineTo(w * 0.90, h * 0.88);
+          calibCtx.lineTo(w * 0.10, h * 0.84);
+          calibCtx.closePath();
+          calibCtx.fill();
+
+          calibCtx.fillStyle = '#64748b';
+          calibCtx.font = '600 13px sans-serif';
+          calibCtx.textAlign = 'center';
+          calibCtx.fillText('Simulated Angled Projector Wall (Enable Camera for Live Feed)', w / 2, h / 2);
+        }
+
+        const pts = homography.srcPoints.map((p) => ({ x: p.x * w, y: p.y * h }));
+        calibCtx.strokeStyle = '#38bdf8';
+        calibCtx.fillStyle = 'rgba(56,189,248,0.16)';
+        calibCtx.lineWidth = 2.5;
+        calibCtx.beginPath();
+        calibCtx.moveTo(pts[0].x, pts[0].y);
+        pts.slice(1).forEach((p) => calibCtx.lineTo(p.x, p.y));
+        calibCtx.closePath();
+        calibCtx.fill();
+        calibCtx.stroke();
+
+        const labels = ['TL', 'TR', 'BR', 'BL'];
+        pts.forEach((p, i) => {
+          calibCtx.fillStyle = dragIdx === i ? '#34d399' : '#38bdf8';
+          calibCtx.beginPath(); calibCtx.arc(p.x, p.y, 13, 0, Math.PI * 2); calibCtx.fill();
+          calibCtx.fillStyle = '#020617';
+          calibCtx.font = '700 10px monospace';
+          calibCtx.textAlign = 'center';
+          calibCtx.textBaseline = 'middle';
+          calibCtx.fillText(labels[i], p.x, p.y);
+        });
+
+        if (state.rawTip) {
+          calibCtx.fillStyle = '#f43f5e';
+          calibCtx.beginPath(); calibCtx.arc(state.rawTip.x * w, state.rawTip.y * h, 7, 0, Math.PI * 2); calibCtx.fill();
+        }
+      }
+
+      calibCanvas.addEventListener('pointerdown', (e) => {
+        const r = calibCanvas.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / r.width;
+        const ny = (e.clientY - r.top) / r.height;
+        dragIdx = homography.srcPoints.findIndex((p) => Math.hypot(p.x - nx, p.y - ny) < 0.08);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (dragIdx === -1) return;
+        const r = calibCanvas.getBoundingClientRect();
+        homography.srcPoints[dragIdx] = {
+          x: Math.max(0.02, Math.min(0.98, (e.clientX - r.left) / r.width)),
+          y: Math.max(0.02, Math.min(0.98, (e.clientY - r.top) / r.height)),
+        };
+        homography.compute();
+      });
+      window.addEventListener('pointerup', () => { dragIdx = -1; });
+
+      /* ---------------------------------------------------------------------
+         13. UI ACTIONS, POINTER EVENTS & KEYBOARD SHORTCUTS
+         --------------------------------------------------------------------- */
+      function updateSlideCounter() {
+        document.getElementById('slideCounter').textContent = `${state.currentSlide + 1} / ${state.slides.length}`;
+      }
+      function nextSlide() {
+        if (state.currentSlide < state.slides.length - 1) {
+          state.currentSlide++;
+          updateSlideCounter();
+          renderLayer1();
+          renderLayer2();
+        }
+      }
+      function prevSlide() {
+        if (state.currentSlide > 0) {
+          state.currentSlide--;
+          updateSlideCounter();
+          renderLayer1();
+          renderLayer2();
+        }
+      }
+      function setTool(tool) {
+        state.tool = tool;
+        document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+        document.getElementById('drawSubPanel').classList.toggle('visible', tool === 'pen' || tool === 'highlighter');
+      }
+      function zoomBy(factor, cx, cy) {
+        const vw = stage.clientWidth || window.innerWidth;
+        const vh = stage.clientHeight || window.innerHeight;
+        const mx = cx !== undefined ? cx : vw / 2;
+        const my = cy !== undefined ? cy : vh / 2;
+        const nextScale = Math.max(0.5, Math.min(4.0, state.transform.scale * factor));
+        state.transform.offsetX = mx - ((mx - state.transform.offsetX) / state.transform.scale) * nextScale;
+        state.transform.offsetY = my - ((my - state.transform.offsetY) / state.transform.scale) * nextScale;
+        state.transform.scale = nextScale;
+        renderLayer1();
+        renderLayer2();
+      }
+      function resetZoom(toast = true) {
+        state.transform = { scale: 1, offsetX: 0, offsetY: 0 };
+        renderLayer1();
+        renderLayer2();
+        if (toast) showToast('Zoom & Pan reset.', 'info');
+      }
+      function toggleTouchLock() {
+        state.touchLocked = !state.touchLocked;
+        document.getElementById('btnTouchLock').classList.toggle('danger-active', state.touchLocked);
+        if (state.touchLocked) {
+          updateModeUI('Touch Locked', 'red');
+          showToast('Touch Lock ON — Gestures paused.', 'warn');
+        } else {
+          updateModeUI(state.mode === 'sim' ? 'Sim Mode' : state.mode === 'mediapipe' ? 'Camera AI' : 'Local Tracker', state.mode === 'sim' ? '' : 'green');
+          showToast('Touch Lock OFF — Tracking resumed.', 'success');
+        }
+      }
+      function toggleBlackout() {
+        state.blackout = !state.blackout;
+        document.getElementById('blackoutOverlay').classList.toggle('visible', state.blackout);
+        document.getElementById('btnBlackout').classList.toggle('active', state.blackout);
+      }
+
+      async function toggleScreenShare() {
+        const btn = document.getElementById('btnScreenShare');
+        if (state.screenShareActive) {
+          if (screenStream) screenStream.getTracks().forEach((t) => t.stop());
+          screenStream = null;
+          state.screenShareActive = false;
+          screenShareVideo.style.display = 'none';
+          btn.classList.remove('active');
+          renderLayer1();
+          showToast('Screen Share stopped.', 'info');
+          return;
+        }
+        try {
+          screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 60 }, audio: false });
+          screenShareVideo.srcObject = screenStream;
+          screenShareVideo.style.display = 'block';
+          state.screenShareActive = true;
+          btn.classList.add('active');
+          screenStream.getVideoTracks()[0].onended = () => { if (state.screenShareActive) toggleScreenShare(); };
+          showToast('Live Screen Share active — annotate over your window!', 'success');
+        } catch (_) {
+          showToast('Screen Share cancelled or unavailable.', 'warn');
+        }
+      }
+
+      function exportPng() {
+        const out = document.createElement('canvas');
+        out.width = slideCanvas.width;
+        out.height = slideCanvas.height;
+        const ctx = out.getContext('2d');
+        ctx.drawImage(slideCanvas, 0, 0);
+        ctx.drawImage(annotationCanvas, 0, 0);
+        const a = document.createElement('a');
+        a.download = `airtouch-slide-${state.currentSlide + 1}.png`;
+        a.href = out.toDataURL('image/png');
+        a.click();
+        showToast('Exported slide as PNG.', 'success');
+      }
+
+      // Wire up buttons
+      document.getElementById('btnCamera').addEventListener('click', () => {
+        if (state.mode === 'sim') enableCamera();
+        else stopCamera();
+      });
+      document.getElementById('btnCalibrate').addEventListener('click', () => {
+        document.getElementById('calibMirrorToggle').checked = state.mirrorCamera;
+        document.getElementById('calibModal').classList.add('visible');
+      });
+      document.getElementById('btnCloseCalib').addEventListener('click', () => document.getElementById('calibModal').classList.remove('visible'));
+      document.getElementById('btnResetCalib').addEventListener('click', () => { homography.reset(); showToast('Calibration reset.', 'info'); });
+      document.getElementById('btnSaveCalib').addEventListener('click', () => {
+        homography.compute();
+        homography.save();
+        document.getElementById('calibModal').classList.remove('visible');
+        showToast('4-Point Calibration saved!', 'success');
+      });
+      document.getElementById('calibMirrorToggle').addEventListener('change', (e) => { state.mirrorCamera = e.target.checked; });
+      document.getElementById('calibCameraSelect').addEventListener('change', (e) => { if (state.mode !== 'sim') enableCamera(e.target.value); });
+
+      document.getElementById('btnUpload').addEventListener('click', () => document.getElementById('fileInput').click());
+      document.getElementById('fileInput').addEventListener('change', (e) => handleFiles(e.target.files));
+      document.getElementById('btnScreenShare').addEventListener('click', toggleScreenShare);
+      document.getElementById('btnFullscreen').addEventListener('click', () => {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+        else document.exitFullscreen().catch(() => {});
+      });
+
+      document.getElementById('btnSettings').addEventListener('click', () => document.getElementById('settingsModal').classList.add('visible'));
+      document.getElementById('btnCloseSettings').addEventListener('click', () => document.getElementById('settingsModal').classList.remove('visible'));
+      document.getElementById('btnDoneSettings').addEventListener('click', () => document.getElementById('settingsModal').classList.remove('visible'));
+
+      document.getElementById('setDwell').addEventListener('change', (e) => { state.dwellClick = e.target.checked; });
+      document.getElementById('setMinCutoff').addEventListener('input', (e) => {
+        const v = Number(e.target.value);
+        document.getElementById('valMinCutoff').textContent = v.toFixed(1);
+        filterX.minCutoff = filterY.minCutoff = v;
+      });
+      document.getElementById('setBeta').addEventListener('input', (e) => {
+        const v = Number(e.target.value);
+        document.getElementById('valBeta').textContent = v.toFixed(2);
+        filterX.beta = filterY.beta = v;
+      });
+      document.getElementById('setPinchDown').addEventListener('input', (e) => {
+        state.pinchDown = Number(e.target.value);
+        document.getElementById('valPinchDown').textContent = state.pinchDown.toFixed(2);
+      });
+      document.getElementById('setPinchUp').addEventListener('input', (e) => {
+        state.pinchUp = Number(e.target.value);
+        document.getElementById('valPinchUp').textContent = state.pinchUp.toFixed(2);
+      });
+
+      // Dock Controls
+      document.getElementById('btnCollapseDock').addEventListener('click', () => {
+        document.getElementById('floatingDock').classList.toggle('collapsed');
+      });
+      document.getElementById('btnPrev').addEventListener('click', prevSlide);
+      document.getElementById('btnNext').addEventListener('click', nextSlide);
+      document.querySelectorAll('.tool-btn').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+      document.querySelectorAll('.color-swatch').forEach((sw) => {
+        sw.addEventListener('click', () => {
+          state.penColor = sw.dataset.color;
+          document.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('active'));
+          sw.classList.add('active');
+        });
+      });
+      document.getElementById('strokeSizeSlider').addEventListener('input', (e) => {
+        state.strokeSize = Number(e.target.value);
+        document.getElementById('strokeSizeVal').textContent = state.strokeSize;
+      });
+
+      document.getElementById('btnUndo').addEventListener('click', () => {
+        const arr = state.annotations[state.currentSlide];
+        if (arr && arr.length) {
+          if (!state.redoStack[state.currentSlide]) state.redoStack[state.currentSlide] = [];
+          state.redoStack[state.currentSlide].push(arr.pop());
+          renderLayer2();
+        }
+      });
+      document.getElementById('btnRedo').addEventListener('click', () => {
+        const r = state.redoStack[state.currentSlide];
+        if (r && r.length) {
+          if (!state.annotations[state.currentSlide]) state.annotations[state.currentSlide] = [];
+          state.annotations[state.currentSlide].push(r.pop());
+          renderLayer2();
+        }
+      });
+      document.getElementById('btnClear').addEventListener('click', () => {
+        state.annotations[state.currentSlide] = [];
+        state.redoStack[state.currentSlide] = [];
+        renderLayer2();
+        showToast('Slide annotations cleared.', 'info');
+      });
+
+      document.getElementById('btnZoomIn').addEventListener('click', () => zoomBy(1.2));
+      document.getElementById('btnZoomOut').addEventListener('click', () => zoomBy(0.82));
+      document.getElementById('btnZoomReset').addEventListener('click', () => resetZoom(true));
+      document.getElementById('btnAddBoard').addEventListener('click', () => {
+        state.slides.push({ type: 'whiteboard', canvas: createWhiteboardCanvas() });
+        state.currentSlide = state.slides.length - 1;
+        updateSlideCounter();
+        renderLayer1();
+        renderLayer2();
+        setTool('pen');
+        showToast('Added blank Whiteboard slide.', 'success');
+      });
+      document.getElementById('btnBlackout').addEventListener('click', toggleBlackout);
+      document.getElementById('blackoutOverlay').addEventListener('click', toggleBlackout);
+      document.getElementById('btnSavePng').addEventListener('click', exportPng);
+      document.getElementById('btnTouchLock').addEventListener('click', toggleTouchLock);
+
+      const dockEdges = ['pos-bottom', 'pos-left', 'pos-right'];
+      let edgeIdx = 0;
+      document.getElementById('btnDockEdge').addEventListener('click', () => {
+        const dock = document.getElementById('floatingDock');
+        dock.classList.remove(dockEdges[edgeIdx]);
+        edgeIdx = (edgeIdx + 1) % dockEdges.length;
+        dock.classList.add(dockEdges[edgeIdx]);
+      });
+
+      // Mouse & Touch Simulation Events on Stage
+      stage.addEventListener('pointerdown', (e) => {
+        if (state.mode !== 'sim') return;
+        state.pointer = { x: e.clientX, y: e.clientY, visible: true, pinching: true };
+        onPointerDown(e.clientX, e.clientY, false);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (state.mode !== 'sim') return;
+        state.pointer.x = e.clientX;
+        state.pointer.y = e.clientY;
+        state.pointer.visible = true;
+        onPointerMove(e.clientX, e.clientY);
+      });
+      window.addEventListener('pointerup', () => {
+        if (state.mode !== 'sim') return;
+        state.pointer.pinching = false;
+        onPointerUp();
+      });
+
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoomBy(e.deltaY < 0 ? 1.12 : 0.89, e.clientX, e.clientY);
+      }, { passive: false });
+
+      // Drag & Drop File Upload
+      window.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drop-active'); });
+      window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) stage.classList.remove('drop-active'); });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        stage.classList.remove('drop-active');
+        if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+      });
+
+      // Keyboard Shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextSlide(); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); prevSlide(); }
+        else if (e.key.toLowerCase() === 'b') toggleBlackout();
+        else if (e.key.toLowerCase() === 'l') toggleTouchLock();
+        else if (e.key.toLowerCase() === 'c') document.getElementById('btnCalibrate').click();
+        else if (e.key.toLowerCase() === 'f') document.getElementById('btnFullscreen').click();
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); document.getElementById('btnUndo').click(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); document.getElementById('btnRedo').click(); }
+        else if (e.key === 'Escape') {
+          if (state.blackout) toggleBlackout();
+          document.getElementById('calibModal').classList.remove('visible');
+          document.getElementById('settingsModal').classList.remove('visible');
+        }
+      });
+
+      // Responsive ResizeObserver
+      if (window.ResizeObserver) {
+        new ResizeObserver(() => resizeCanvases()).observe(stage);
+      } else {
+        window.addEventListener('resize', resizeCanvases);
+      }
+
+      /* ---------------------------------------------------------------------
+         14. INSTANT ZERO-DEPENDENCY BOOTSTRAP
+         --------------------------------------------------------------------- */
+      buildDemoDeck();
+      updateSlideCounter();
+      resizeCanvases();
+      requestAnimationFrame(mainLoop);
+      showToast('AirTouch Projector ready in Sim Mode — click Enable Camera anytime!', 'info');
+    })();
+  </script>
+</body>
+</html>
